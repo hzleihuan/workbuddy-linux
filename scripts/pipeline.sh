@@ -146,19 +146,21 @@ check_deps() {
     fi
 }
 
-# WorkBuddy 会话会把 node-safe-delete-shim / node-language-shim 预载进 NODE_OPTIONS，
-# 其中 safe-delete 会在单次批量删除达到阈值时直接抛错，导致转换阶段的 fs.rmSync 失败。
-# 这里只剔除这两个已知 shim，保留用户 NODE_OPTIONS 里的其它预载。
+# WorkBuddy 会话会把自家 node shim 预载进 NODE_OPTIONS（node-language-shim /
+# node-safe-delete-shim），其中 safe-delete 在单次批量删除达到阈值时会直接抛错，
+# 导致转换阶段的 fs.rmSync 失败。这里按 `shim/node-*.cjs` 通配剔除这类预载，
+# 保留用户 NODE_OPTIONS 里的其它项（如代理/证书相关）。
+# 注意路径随版本变过：旧版是 cli/vendor/shim/，新版是 cli/vendor/sandbox-center-runtime-kit/shim/。
 sanitize_node_options() {
     [ -n "${NODE_OPTIONS:-}" ] || return 0
     case "$NODE_OPTIONS" in
-        *node-safe-delete-shim*|*node-language-shim*) ;;
+        *"/shim/node-"*) ;;
         *) return 0 ;;
     esac
     local kept="" tok
     for tok in $NODE_OPTIONS; do
         case "$tok" in
-            *node-safe-delete-shim*|*node-language-shim*) continue ;;
+            *"/shim/node-"*) continue ;;
         esac
         kept="$kept $tok"
     done
@@ -177,10 +179,10 @@ sanitize_node_options() {
 sanitize_shell_guards() {
     local dirty=0
     case "${BASH_ENV:-}" in
-        */cli/vendor/shim/*) dirty=1; unset BASH_ENV ;;
+        *"/shim/"*) dirty=1; unset BASH_ENV ;;
     esac
     case ":$PATH:" in
-        *"/cli/vendor/shim/safe-bin"*) dirty=1 ;;
+        *"/shim/safe-bin"*) dirty=1 ;;
     esac
     if [ "$dirty" -eq 0 ]; then
         return 0
@@ -190,7 +192,7 @@ sanitize_shell_guards() {
     local IFS=:
     for dir in $PATH; do
         case "$dir" in
-            */cli/vendor/shim/safe-bin) continue ;;
+            *"/shim/safe-bin") continue ;;
         esac
         cleaned="${cleaned:+$cleaned:}$dir"
     done
