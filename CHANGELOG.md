@@ -10,6 +10,33 @@
 
 ---
 
+## [5.13.1+wb1] — 2026-12-16
+
+目标上游版本：WorkBuddy `5.13.1.46203104`。
+
+### Fixed
+
+- **Apply-linux-patches Fix 8（5.13.x daemon 启动失败）**：5.13.1 的
+  `DaemonAppServerProcessManager.spawnAndAwaitReady()` 在 runtimeArgs 里硬编码了
+  `--experimental-async-context-frame`（Node 22 / V8 12 的实验开关）。loong64 使用的
+  Electron 43.7.7（Node 24.21 / V8 15）已移除该开关，electron 直接报
+  `bad option: --experimental-async-context-frame`（code=9），daemon 连崩 3 次后 give up，
+  表现为 `[StartupPipeline] aborted: phase=daemon-bringup
+  step=daemon.select-daemon-runtime reason=step-failed`（cause: `daemon recovery gave up:
+  startup-consecutive-3`）。补丁只从 runtimeArgs 剔除该引用（保留常量定义），
+  Node 24 中 AsyncContextFrame 已是默认实现，无副作用。
+- **pipeline.sh 宿主 shim 清理规则放宽**：5.13.x 把注入目录从 `cli/vendor/shim/` 挪到
+  `cli/vendor/sandbox-center-runtime-kit/shim/`，原 `*/cli/vendor/shim/*` 规则失配，
+  打包阶段会被 safe-delete 拦截（`SAFE_DELETE_BULK_CONFIRM_REQUIRED`）。现按
+  `*/shim/*`、`*/shim/safe-bin`、`*/shim/node-` 通配匹配，两版布局都兼容。
+
+### Verified
+
+loongnix 25.1 / 龙芯 3A6000：转换报告 `applied=3, upstream-native=5, anchor-gone=15, failed=0`，
+验收 4 项 PASS；按 daemon 实际参数实测不再报 `bad option`。
+
+---
+
 ## [5.9.3+wb2] — 2026-11-02
 
 把「下载 → 解压 → 打补丁/转换 → 打包」串成一条命令，并让 loong64 有了可自动执行的路径。

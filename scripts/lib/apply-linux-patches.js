@@ -1452,6 +1452,46 @@ if (source.includes(marker)) {
     }
 
     // -----------------------------------------------------------------------
+    // Fix 8 (5.13.x): 剔除 daemon 子进程参数里本机 Electron 不认识的 V8 flag。
+    //
+    // 5.13.1 起 DaemonAppServerProcessManager.spawnAndAwaitReady() 的 runtimeArgs
+    // 硬编码了 [..., NODE_SQLITE_WARNING_FLAG, DAEMON_ASYNC_CONTEXT_FRAME_FLAG,
+    // DAEMON_MAX_SEMI_SPACE_SIZE_FLAG, ...]。其中 `--experimental-async-context-frame`
+    // 是 Node 22 / V8 12 的实验开关，而 loong64 用的 Electron 43（Node 24.21 / V8 15）
+    // 已将其移除：electron 直接报 `bad option: --experimental-async-context-frame`
+    // 并退出（code=9），daemon 连崩 3 次后 give up，表现为
+    //   [StartupPipeline] aborted: phase=daemon-bringup
+    //   step=daemon.select-daemon-runtime reason=step-failed
+    //   cause: daemon recovery gave up: startup-consecutive-3
+    //
+    // Node 24 里 AsyncContextFrame 已是默认实现，删掉该 flag 无副作用；只删运行参数
+    // 数组里的引用，保留常量定义以免其它引用报 ReferenceError。
+    // -----------------------------------------------------------------------
+    {
+        const bsPath = fs.existsSync(bootstrapPath) ? bootstrapPath : indexPath;
+        let bs = fs.readFileSync(bsPath, 'utf8');
+        if (!bs.includes('experimental-async-context-frame')) {
+            markUpstream('daemonAsyncContextFrameFlag', '上游未在 daemon 参数里使用该 V8 开关', false);
+        } else {
+            const before = bs;
+            // 数组元素引用：`DAEMON_ASYNC_CONTEXT_FRAME_FLAG,`（吞掉前置逗号），
+            // 不会命中常量定义 `DAEMON_ASYNC_CONTEXT_FRAME_FLAG=\`--...\``
+            bs = bs.replace(/,DAEMON_ASYNC_CONTEXT_FRAME_FLAG(?=,)/g, '');
+            if (bs === before) {
+                bs = bs.replace(/DAEMON_ASYNC_CONTEXT_FRAME_FLAG\s*,\s*/g, '');
+            }
+            if (bs !== before) {
+                fs.writeFileSync(bsPath, bs);
+                log('patched ' + path.basename(bsPath) + ' (daemon args: strip --experimental-async-context-frame)');
+                markOptional('daemonAsyncContextFrameFlag', true);
+            } else {
+                warn('daemonAsyncContextFrameFlag: 找到常量但未匹配到 runtimeArgs 引用，未修改（Electron 43 会 bad option）');
+                markOptional('daemonAsyncContextFrameFlag', false);
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
     // Fix 7 (Linux stability): wrap several main-process awaits with a
     // race-against-timeout fallback. None of these are functional changes
     // upstream relies on; they exist purely to keep the UI thread from
